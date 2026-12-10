@@ -111,10 +111,10 @@ pub fn pool_round(
     legal: &dyn Fn(usize, i32) -> i32,
 ) -> bool {
     let mut updated = pool_pass(positions, weights);
-    for i in 0..positions.len() {
-        let fixed = legal(i, positions[i]);
-        if fixed != positions[i] {
-            positions[i] = fixed;
+    for (i, p) in positions.iter_mut().enumerate() {
+        let fixed = legal(i, *p);
+        if fixed != *p {
+            *p = fixed;
             updated = true;
         }
     }
@@ -483,8 +483,8 @@ pub fn spread_pass(
         let mut last = i;
         let mut targets_to_push: Vec<usize> = Vec::new();
         if delta > 0 {
-            for j in (i + 1)..anchors.len() {
-                if anchors[j].centre <= ideal {
+            for (j, a) in anchors.iter().enumerate().skip(i + 1) {
+                if a.centre <= ideal {
                     targets_to_push.push(j);
                     last = j;
                 }

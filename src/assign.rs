@@ -104,8 +104,7 @@ pub fn top_shape(terms: &[BumpTerm], master_box: Rect) -> Option<(String, Rect)>
     let centre = ((master_box.0 + master_box.2) / 2, (master_box.1 + master_box.3) / 2);
     let chosen = shapes
         .iter()
-        .filter(|r| contains(**r, centre))
-        .next_back()
+        .rfind(|r| contains(**r, centre))
         .or_else(|| shapes.first())?;
     Some((layer, *chosen))
 }

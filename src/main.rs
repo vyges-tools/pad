@@ -20,13 +20,20 @@
 
 use std::process::ExitCode;
 use vyges_pad::clearance::Rect;
+
+/// An access-via option as read from the command line, absent when not given.
+type ViaPair = Option<(String, String)>;
+/// Bump inputs once read: bump master, net, its terminals, the master box, the `--terminal` choice.
+type BumpSetup = (String, String, Vec<BumpTerm>, Rect, Option<String>);
+/// Bond inputs once read: bond master, layer, shape, offset, rotation, name prefix.
+type BondSetup = (String, String, Rect, (i32, i32), Orient, String);
 use vyges_opendb::Db;
 use vyges_pad::{bumps, corner_placement, intersects, corner_row_names, make_rows, mirror_base, oriented_size,
     outline_of, place_in_row, refuse, snap_to_site, transform, Blocker, Offsets, Orient,
     Placement, Row, RowDir, RowGeom, Rotations, Shape, Site};
 use vyges_pad::bump::{is_bump_master, Array, DEFAULT_PREFIX};
 use vyges_pad::pads::{
-    alignment_group, fits, group_positions, keep_flip, place_one, place_uniform, travel, Bump,
+    alignment_group, fits, group_positions, place_one, place_uniform, travel, Bump,
     BumpPad, Pad, Refused, Track,
 };
 use vyges_pad::fill::{fill_row, Filler, Unfilled};
@@ -1002,7 +1009,7 @@ fn rdl_targets(
     net: &str,
     layer: &str,
     width: i32,
-    access: (&Option<(String, String)>, &Option<(String, String)>),
+    access: (&ViaPair, &ViaPair),
 ) -> Vec<rdl::Target> {
     let mut out = Vec::new();
     for iterm in db.net_get_i_terms(net) {
@@ -1467,8 +1474,8 @@ fn rdl_route(args: &[String]) -> ExitCode {
     // The order routes would be attempted in, for checking the queue against the reference.
     if let Some(path) = opts.get("order-report") {
         let mut routes: Vec<rdl::Route> = Vec::new();
-        let mut ties = 0usize;
-        for (i, n) in nets.iter().enumerate() {
+        let ties;
+        for n in nets.iter() {
             let targets = rdl_targets(&db, n, &layer, to_dbu(width), access_vias);
             // One Dest per terminal for the ORDERING question, which is about terminals rather
             // than targets; the router itself keeps every target (see `access`).
@@ -1836,8 +1843,7 @@ fn rdl_route(args: &[String]) -> ExitCode {
 
     // 🔑 Keyed by terminal, but holding **every** target it has — the reference searches the cross
     // product of the two ends' targets, so all of them have to survive to the router.
-    let mut access: std::collections::HashMap<String, (String, Vec<(rdl::Point, Vec<rdl::Point>)>)> =
-        std::collections::HashMap::new();
+    let mut access: rdl::AccessMap = std::collections::HashMap::new();
     // ⚠️ Keyed by target CENTRE, not by terminal: with several targets on a pad, the shape a wire
     // must be clipped against is the one belonging to the target the router actually reached.
     let mut shape_of: std::collections::HashMap<rdl::Point, (i32, i32, i32, i32)> =
@@ -2242,7 +2248,7 @@ fn assign_io_bump(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
 
-    let prepared = (|| -> Result<(String, String, Vec<BumpTerm>, Rect, Option<String>), String> {
+    let prepared = (|| -> Result<BumpSetup, String> {
         let bump = opts.need("bump")?.to_string();
         let net = opts.need("net")?.to_string();
         if db.net_get_sig_type(&net).is_empty() && db.net_get_i_term_count(&net) == 0 {
@@ -2563,7 +2569,7 @@ fn place_bondpad(args: &[String]) -> ExitCode {
     };
     let dbu = db.dbu_per_micron();
 
-    let setup = (|| -> Result<(String, String, Rect, (i32, i32), Orient, String), String> {
+    let setup = (|| -> Result<BondSetup, String> {
         let bond = opts.need("bond")?.to_string();
         let class = db.master_get_type(&bond).unwrap_or_default();
         if class.is_empty() {
@@ -2795,6 +2801,7 @@ const UNSUPPORTED: &str = "not implemented: ";
 ///
 /// 🔑 The rule: **honour it or refuse it, never answer differently in silence.** Exit 3, so a
 /// caller can tell a missing feature from a broken design.
+#[cfg(test)]
 fn refuse_unimplemented(opts: &Opts, unimplemented: &[(&str, &str)]) -> Option<ExitCode> {
     for (name, why) in unimplemented {
         if opts.get(name).is_some() {
@@ -3771,6 +3778,7 @@ mod pin_tests {
     use super::{describe, PIN_TOKEN};
 
     #[test]
+    #[allow(non_snake_case)]
     fn the_descriptor_names_what_this_engine_does_NOT_have() {
         // ⛔ The SCOPE line lists what exists and is silent about what does not — which is how it
         // came to be true and useless at the same time. This pins the other side: every command

@@ -108,6 +108,7 @@ pub fn row_name(base: &str, ring_index: i32) -> String {
 /// `die` is `(x0, y0, x1, y1)`. `same_site` says whether the caller passed the *same* site object
 /// for the horizontal and vertical directions — see [`Row`] and **R4**; it is deliberately not
 /// inferred from the site's name or size.
+#[allow(clippy::too_many_arguments)]
 pub fn make_rows(
     die: (i32, i32, i32, i32),
     horizontal: &Site,
@@ -121,7 +122,7 @@ pub fn make_rows(
     let (dx0, dy0, dx1, dy1) = die;
 
     // **R1** — the ring is the die inset by four independent offsets.
-    let (mut x0, mut y0) = (dx0 + offsets.west, dy0 + offsets.south);
+    let (x0, y0) = (dx0 + offsets.west, dy0 + offsets.south);
     let (mut x1, mut y1) = (dx1 - offsets.east, dy1 - offsets.north);
 
     // **R2** — the corner cell sizes the ring, and its WIDTH is not its own width: the horizontal

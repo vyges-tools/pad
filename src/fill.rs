@@ -92,7 +92,7 @@ pub fn fill_row(
         return Ok(Vec::new());
     }
     let mut sorted: Vec<&Filler> = fillers.iter().collect();
-    sorted.sort_by(|a, b| b.width.cmp(&a.width)); // stable: equal widths keep their order
+    sorted.sort_by_key(|f| std::cmp::Reverse(f.width)); // stable: equal widths keep their order
 
     let mut out = Vec::new();
     for (group, span) in gaps(row_span, occupied).into_iter().enumerate() {

@@ -13,6 +13,8 @@
 
 /// A point on the routing grid.
 pub type Point = (i32, i32);
+/// Terminal name to `(net, [(centre, access points)])`.
+pub type AccessMap = std::collections::HashMap<String, (String, Vec<(Point, Vec<Point>)>)>;
 
 /// The thinned track grid the router searches over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +87,7 @@ pub fn neighbours(g: &Grid, i: usize, j: usize, allow45: bool) -> Vec<(usize, us
     if i + 1 < nx {
         out.push((i + 1, j));
     }
-    if allow45 && i % 2 == 0 && j % 2 == 0 {
+    if allow45 && i.is_multiple_of(2) && j.is_multiple_of(2) {
         if i + 1 < nx && j + 1 < ny {
             out.push((i + 1, j + 1));
         }
@@ -383,7 +385,7 @@ impl Blockers {
 pub fn nearest_tracks(axis: &[i32], at: i32, usable: &dyn Fn(i32) -> bool) -> Vec<i32> {
     let open: Vec<i32> = axis.iter().copied().filter(|&c| usable(c)).collect();
     let mut out = Vec::new();
-    if let Some(&below) = open.iter().filter(|&&c| c < at).next_back() {
+    if let Some(&below) = open.iter().rfind(|&&c| c < at) {
         out.push(below);
     }
     if let Some(&above) = open.iter().find(|&&c| c > at) {
@@ -552,11 +554,11 @@ pub fn insert_access(
         // The two grid points this snap sits between, on its own line.
         let between = if g.x.binary_search(&snap.0).is_ok() {
             // On a grid column: the neighbours are above and below in y.
-            let below = g.y.iter().copied().filter(|&y| y < snap.1).next_back();
+            let below = g.y.iter().copied().rfind(|&y| y < snap.1);
             let above = g.y.iter().copied().find(|&y| y > snap.1);
             (below.map(|y| (snap.0, y)), above.map(|y| (snap.0, y)))
         } else {
-            let left = g.x.iter().copied().filter(|&x| x < snap.0).next_back();
+            let left = g.x.iter().copied().rfind(|&x| x < snap.0);
             let right = g.x.iter().copied().find(|&x| x > snap.0);
             (left.map(|x| (x, snap.1)), right.map(|x| (x, snap.1)))
         };
@@ -1661,7 +1663,7 @@ pub fn route_all(
     routes: &mut [Route],
     // 🔑 Every target of a terminal, not just one: `(net, [(centre, access points)])`. The
     // reference keeps a vector per iterm and searches the **cross product** of the two ends.
-    access: &std::collections::HashMap<String, (String, Vec<(Point, Vec<Point>)>)>,
+    access: &AccessMap,
     width: i32,
     spacing: i32,
     turn_penalty: f32,
@@ -3058,7 +3060,7 @@ mod write_order_tests {
         ];
         routes[1].priority = 10; // C/p goes first and blocks the corridor
 
-        let mut access: std::collections::HashMap<String, (String, Vec<(Point, Vec<Point>)>)> =
+        let mut access: AccessMap =
             Default::default();
         access.insert("A/p".into(), ("N1".into(), vec![((0, 0), vec![(0, 0)])]));
         access.insert("B/p".into(), ("N1".into(), vec![((30, 0), vec![(30, 0)])]));
@@ -3085,7 +3087,7 @@ mod write_order_tests {
         r.dests.push(dest("B/p", (30, 0), 4)); // tried only after X/p fails
         let mut routes = vec![r];
 
-        let mut access: std::collections::HashMap<String, (String, Vec<(Point, Vec<Point>)>)> =
+        let mut access: AccessMap =
             Default::default();
         access.insert("A/p".into(), ("N1".into(), vec![((0, 0), vec![(0, 0)])]));
         access.insert("X/p".into(), ("N1".into(), vec![((100, 0), vec![(100, 0)])]));
@@ -3124,7 +3126,7 @@ mod write_order_tests {
         // Route 1 is attempted first — `precedes` puts the higher priority at the front.
         routes[1].priority = 10;
 
-        let mut access: std::collections::HashMap<String, (String, Vec<(Point, Vec<Point>)>)> =
+        let mut access: AccessMap =
             Default::default();
         access.insert("A/p".into(), ("N1".into(), vec![((0, 0), vec![(0, 0)])]));
         access.insert("B/p".into(), ("N1".into(), vec![((30, 0), vec![(30, 0)])]));
