@@ -86,6 +86,8 @@ pub enum Refused {
     /// the reader unable to tell a placer that chose badly from a check that is too strict — the
     /// two want opposite fixes.
     Blocked { name: String, at: Rect, why: Refusal },
+    /// The placer's spread still had overlapping pads after its last iteration (PAD-0126).
+    Unconverged { row: String, iterations: i32 },
 }
 
 /// **P2** — how much of the row's length a pad consumes.

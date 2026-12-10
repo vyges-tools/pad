@@ -2968,6 +2968,7 @@ fn place_force_directed(
     // Only a pad that serves a bump is pulled toward its target by the spring.
     let pulled: Vec<bool> = ideals.iter().map(Option::is_some).collect();
     let mut iterations = 0;
+    let mut still_overlapping = !anchors.is_empty();
     for k in 0..MAX_ITERATIONS {
         let (spring, repel) = forces(k);
         let names = &pads;
@@ -2983,6 +2984,7 @@ fn place_force_directed(
             &mut anchors, &ordered, &pulled, row, spring, repel, DAMPER, site, &snap, &blocked, &mut watch,
         );
         iterations = k + 1;
+        still_overlapping = more;
         if !more {
             break;
         }
@@ -2999,6 +3001,9 @@ fn place_force_directed(
     for (i, a) in anchors.iter().enumerate() {
         intermediate.push((pads[i].name.clone(), a.min));
     }
+
+    // The positions are written (above) before a row whose spread never cleared is refused.
+    vyges_pad::spread::spread_outcome(still_overlapping, &track.row.name)?;
 
     // ── Commit ───────────────────────────────────────────────────────────────────────────────
     let mut out = Vec::new();
@@ -3225,6 +3230,12 @@ fn place_pads(args: &[String]) -> ExitCode {
             write_intermediate(&mut db, &track, &intermediate);
             let _ = finish(&opts, &mut db, "pads", &[], &[]);
             diag!("vyges-pad: {name} at {at:?} does not fit inside {}", track.row.name);
+            return ExitCode::from(2);
+        }
+        Err(Refused::Unconverged { row, iterations }) => {
+            write_intermediate(&mut db, &track, &intermediate);
+            let _ = finish(&opts, &mut db, "pads", &[], &[]);
+            log_message(Level::Error, 126, format!("Pad placement unable to remove pad overlaps in {row} after {iterations} iterations."));
             return ExitCode::from(2);
         }
         Err(Refused::Blocked { name, at, why }) => {

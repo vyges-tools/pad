@@ -173,6 +173,18 @@ pub fn forces(iteration: i32) -> (f32, f32) {
     (spring, repel)
 }
 
+/// **SP4b** — what the spread's last pass leaves: done, or refused when pads still overlap.
+///
+/// Upstream rule (`PlacerPadPlacer::padSpreading`, OpenROAD #12619): the spread that runs out of
+/// iterations with pads still overlapping is an error (PAD-0126, naming the row and the iteration
+/// limit), after the positions are written; before, the placer went on to place the row.
+pub fn spread_outcome(still_overlapping: bool, row: &str) -> Result<(), crate::pads::Refused> {
+    if still_overlapping {
+        return Err(crate::pads::Refused::Unconverged { row: row.to_string(), iterations: MAX_ITERATIONS });
+    }
+    Ok(())
+}
+
 /// **SP5** — the nearest position at which a pad does not overlap.
 ///
 /// Given the obstruction a pad at `target` would hit, the two ways out are just before it and just
@@ -650,6 +662,14 @@ mod tests {
         let mut w = [1.0; 3];
         assert!(!pool_adjacent_violators(&mut p, &mut w));
         assert_eq!(p, [100, 200, 300]);
+    }
+
+    // Rule (`padSpreading`, OpenROAD #12619): overlaps left after the last iteration refuse the
+    // row (PAD-0126); the old placer carried on to place it.
+    #[test]
+    fn a_spread_that_never_clears_its_overlaps_is_refused() {
+        assert_eq!(spread_outcome(false, "IO_SOUTH"), Ok(()));
+        assert_eq!(spread_outcome(true, "IO_SOUTH"), Err(crate::pads::Refused::Unconverged { row: "IO_SOUTH".into(), iterations: MAX_ITERATIONS }));
     }
 
     #[test]
