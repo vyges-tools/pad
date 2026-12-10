@@ -54,7 +54,7 @@ pub use place::{
     snap_to_site, Edge, Placement, RowGeom,
 };
 pub use rdl::{edges as rdl_edges, grid as rdl_grid, thin, Grid};
-pub use spread::{forces, ideal_position, nearest_legal, pool_adjacent_violators, unconstrained_start};
+pub use spread::{forces, ideal_position, nearest_legal, pool_adjacent_violators, start_positions};
 pub use ring::{make_rows, row_name, Offsets, Rotations, Row, RowDir, Site};
 
 /// The `vyges-pad` command-line entry (the binary's `main`), built into the library too so a

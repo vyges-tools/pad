@@ -35,21 +35,45 @@ pub fn ideal_position(bump_centres: &[i32]) -> Option<i32> {
     Some((total as f32 / bump_centres.len() as f32).round() as i32)
 }
 
-/// **SP2** — a starting position for a pad that serves no bump.
+/// **SP2** — the starting position of every pad on a row, before the order is restored.
 ///
-/// ⚠️ Deliberately crude, and order-dependent: the first pad takes the row's start, the last takes
-/// its end, the second copies its predecessor, and anything else takes the **average of the two
-/// before it**. It only has to be a starting point the regression can order.
-pub fn unconstrained_start(index: usize, count: usize, prior: &[i32], row: (i32, i32)) -> i32 {
-    if index == 0 {
-        row.0
-    } else if index + 1 == count {
-        row.1
-    } else if index == 1 {
-        prior[index - 1]
-    } else {
-        ((prior[index - 1] as i64 + prior[index - 2] as i64) / 2) as i32
+/// `ideal[i]` is pad `i`'s ideal (already legalised) when it serves a bump; `widths[i]` its size
+/// along the row; `row` the row's ends. Anchors are the pads with an ideal plus, when they have
+/// none, the first pad (the row start inset by half its width) and the last (the row end inset
+/// the same way). Each pad between two anchors is placed by linear interpolation between them,
+/// in proportion to how far along it would sit if every pad in the row were abutted (twice the
+/// centre distance: the sum of each neighbouring pair's widths), so the run stays in row order.
+///
+/// Upstream rule (`PlacerPadPlacer::initialPoolMapping`, OpenROAD #12619): a pad with no bump is
+/// no longer started at the previous pad or at the mean of the two before it, which piled long
+/// runs of unbumped pads onto one spot; it is interpolated between the anchors, rounded half away
+/// from zero.
+pub fn start_positions(ideal: &[Option<i32>], widths: &[i32], row: (i32, i32)) -> Vec<i32> {
+    let n = ideal.len();
+    let mut position = vec![0i32; n];
+    let mut anchors: Vec<usize> = Vec::new();
+    for i in 0..n {
+        match ideal[i] {
+            Some(p) => position[i] = p,
+            None if i == 0 => position[i] = row.0 + widths[i] / 2,
+            None if i + 1 == n => position[i] = row.1 - widths[i] / 2,
+            None => continue,
+        }
+        anchors.push(i);
     }
+    let mut offset = vec![0i64; n];
+    for i in 1..n {
+        offset[i] = offset[i - 1] + i64::from(widths[i - 1]) + i64::from(widths[i]);
+    }
+    for pair in anchors.windows(2) {
+        let (low, high) = (pair[0], pair[1]);
+        let span = (offset[high] - offset[low]) as f64;
+        for i in low + 1..high {
+            let frac = (offset[i] - offset[low]) as f64 / span;
+            position[i] = (f64::from(position[low]) + f64::from(position[high] - position[low]) * frac).round() as i32;
+        }
+    }
+    position
 }
 
 /// **SP3** — restore order along the row by pooling adjacent violators.
@@ -445,6 +469,21 @@ mod tests {
         spec.iter().map(|&(p, w)| Anchor::at(p, w)).collect()
     }
 
+    // Rule (`initialPoolMapping`, OpenROAD #12619): unbumped pads between two anchors are spread
+    // by linear interpolation in proportion to their abutted offsets; the row ends anchor the
+    // first and last pad when they have no bump. The old start (copy the previous pad, then the
+    // mean of the two before) gave [50, 50, 300, 175, 950] here: pads 0/1 on one spot.
+    #[test]
+    fn unbumped_pads_are_interpolated_between_anchors_by_width() {
+        let ideal = [None, None, Some(300), None, None];
+        let widths = [100, 100, 100, 100, 100];
+        // Offsets 0, 200, 400, 600, 800; anchors 0 (50), 2 (300), 4 (950).
+        assert_eq!(start_positions(&ideal, &widths, (0, 1000)), vec![50, 175, 300, 625, 950]);
+        // A wider pad takes a larger share: offsets 0, 300, 500 between anchors 0 and 2 (0.6 of the way).
+        let got = start_positions(&[Some(0), None, Some(400)], &[100, 200, 0], (0, 1000));
+        assert_eq!(got, vec![0, 240, 400]);
+    }
+
     #[test]
     fn overlap_is_measured_one_way_only() {
         // ⚠️ `a.overlap(b)` asks how far b reaches past a's start — meaningful only when b is the
@@ -522,15 +561,6 @@ mod tests {
         assert_eq!(ideal_position(&[]), None, "a pad serving nothing has no preference");
         // ⚠️ The mean, not the median: two bumps clustered low still leave the pad pulled high.
         assert_eq!(ideal_position(&[0, 10, 800]), Some(270));
-    }
-
-    #[test]
-    fn an_unconstrained_pad_takes_a_crude_starting_point() {
-        let prior = [500, 700, 900];
-        assert_eq!(unconstrained_start(0, 4, &prior, (10, 990)), 10, "first takes the row start");
-        assert_eq!(unconstrained_start(3, 4, &prior, (10, 990)), 990, "last takes the row end");
-        assert_eq!(unconstrained_start(1, 4, &prior, (10, 990)), 500, "second copies the first");
-        assert_eq!(unconstrained_start(2, 4, &prior, (10, 990)), 600, "then the average of two");
     }
 
     #[test]

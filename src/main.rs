@@ -2915,27 +2915,23 @@ fn place_force_directed(
         conflict_probe(&pad.name, bbox).map(|r| if horizontal { (r.0, r.2) } else { (r.1, r.3) })
     };
 
-    // ── Ideal positions, and a crude start for pads that serve no bump ───────────────────────
-    let mut targets: Vec<i32> = Vec::with_capacity(pads.len());
+    // ── Ideal positions, then a start for pads that serve no bump ───────────────────────────
+    let mut ideals: Vec<Option<i32>> = Vec::with_capacity(pads.len());
     for (i, a) in aligned.iter().enumerate() {
         let centres: Vec<i32> = a.bumps.iter().map(|b| along(b.centre)).collect();
-        // ⚠️ The row bounds here are inset by half the pad, as in the reference: everything in
-        // this stage is a centre coordinate.
-        let inset = (row.0 + a.width / 2, row.1 - a.width / 2);
         // ⚠️ The ideal is **legalised as it is computed**, not later. A mean of two bump centres
         // can land squarely on an obstruction, and every stage after this takes it as the thing to
         // pull towards. Legalising only at the end asks the spread to undo a target it was told to
         // aim at.
-        let t = ideal_position(&centres)
-            .map(|m| {
-                let half = vyges_pad::pad_width(track, pads[i].size) / 2;
-                vyges_pad::spread::nearest_legal(m, blocked(i, m), half, row)
-            })
-            .unwrap_or_else(|| {
-                vyges_pad::spread::unconstrained_start(i, pads.len(), &targets, inset)
-            });
-        targets.push(t);
+        ideals.push(ideal_position(&centres).map(|m| {
+            let half = vyges_pad::pad_width(track, pads[i].size) / 2;
+            vyges_pad::spread::nearest_legal(m, blocked(i, m), half, row)
+        }));
     }
+    // The unbumped pads interpolated between the anchors (row ends inset by half each pad's width,
+    // as in the reference: everything in this stage is a centre coordinate).
+    let widths: Vec<i32> = aligned.iter().map(|a| a.width).collect();
+    let targets = vyges_pad::spread::start_positions(&ideals, &widths, row);
 
 
     // ── Restore order along the row ──────────────────────────────────────────────────────────
