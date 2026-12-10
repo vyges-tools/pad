@@ -216,6 +216,19 @@ pub fn nearest_legal(
     nearest_legal_side(target, obstruction, half_width, row, false, false)
 }
 
+/// **SP5a** — the legal position the pool-adjacent-violators round gives a pooled pad.
+///
+/// Upstream rule (`PlacerPadPlacer::poolAdjacentViolators` → `getNearestLegalPosition`, at the
+/// 8ba9977455 pin): the nearest side of the obstruction the pad would hit, with the row-end checks
+/// first, and NOT bounded to the row. On a fully blocked row the start side is before the row, so
+/// every pad goes to the obstruction's far end, past the row end; the snap to a site index later
+/// clamps that to the row's last site. Bounding it here to the row inset by half the width (what we
+/// did, matching the old two-iteration end state) puts the pads a width short of the reference's
+/// once the spread stops at iteration 0 (PAD-0047).
+pub fn pava_legal(pos: i32, obstruction: Option<(i32, i32)>, half_width: i32, row: (i32, i32)) -> i32 {
+    nearest_legal(pos, obstruction, half_width, row)
+}
+
 /// **SP5b** — the same, but able to insist on a side.
 ///
 /// ⚠️ `round_down` and `round_up` override the "nearer wins" rule, and the tunnelling logic uses
@@ -696,6 +709,16 @@ mod tests {
         assert_eq!(stalled_pass(&same, &after, 0), Err(crate::pads::Refused::Stalled { iteration: 0 }));
         let moved = [same[0], same[1] + 1];
         assert_eq!(stalled_pass(&moved, &after, 3), Ok(()));
+    }
+
+    // Rule (`getNearestLegalPosition` in `poolAdjacentViolators`, 8ba9977455): not bounded to the
+    // row. Row 0..1000, half width 25, an obstruction over the whole row (-10..1200): the far side
+    // 1225, past the row end (place_pads_placer_fullyblocked: 3012.5um on a row ending at 2832.5um).
+    // The old step clamped it to 975.
+    #[test]
+    fn a_pooled_pad_on_a_fully_blocked_row_goes_past_the_row_end() {
+        assert_eq!(pava_legal(500, Some((-10, 1200)), 25, (0, 1000)), 1225);
+        assert_eq!(pava_legal(500, None, 25, (0, 1000)), 500);
     }
 
     #[test]

@@ -2939,11 +2939,7 @@ fn place_force_directed(
     let mut weights = vec![1.0f32; ordered.len()];
     let legalise = |i: usize, pos: i32| {
         let half = vyges_pad::pad_width(track, pads[i].size) / 2;
-        // ⚠️ Bounded by the row **inset by half this pad's width**, because these are centres. The
-        // raw row edge leaves a pad hanging half its width past the end — and on a fully blocked
-        // row, where every pad is pushed to the far side, that is every pad in the row.
-        vyges_pad::spread::nearest_legal(pos, blocked(i, pos), half, row)
-            .clamp(row.0 + half, row.1 - half)
+        vyges_pad::spread::pava_legal(pos, blocked(i, pos), half, row)
     };
     for _ in 0..ordered.len() {
         if !vyges_pad::spread::pool_round(&mut ordered, &mut weights, &legalise) {
