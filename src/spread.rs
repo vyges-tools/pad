@@ -185,6 +185,20 @@ pub fn spread_outcome(still_overlapping: bool, row: &str) -> Result<(), crate::p
     Ok(())
 }
 
+/// **SP4c** — a pass that leaves pads overlapping and moves no pad centre ends the spread.
+///
+/// Upstream rule (`PlacerPadPlacer::padSpreading`, at the 8ba9977455 pin): after each pass that is
+/// not legal, every pad's centre is compared with its centre before that pass (the snapped start
+/// before pass 0). When none moved, the positions are written and the row is refused with PAD-0047
+/// naming that pass's index. Without it the spread runs every remaining pass to the iteration
+/// limit, still moving pads in later passes as the force schedule changes.
+pub fn stalled_pass(before: &[i32], after: &[Anchor], iteration: i32) -> Result<(), crate::pads::Refused> {
+    if before.iter().zip(after).all(|(b, a)| *b == a.centre) {
+        return Err(crate::pads::Refused::Stalled { iteration });
+    }
+    Ok(())
+}
+
 /// **SP5** — the nearest position at which a pad does not overlap.
 ///
 /// Given the obstruction a pad at `target` would hit, the two ways out are just before it and just
@@ -670,6 +684,18 @@ mod tests {
     fn a_spread_that_never_clears_its_overlaps_is_refused() {
         assert_eq!(spread_outcome(false, "IO_SOUTH"), Ok(()));
         assert_eq!(spread_outcome(true, "IO_SOUTH"), Err(crate::pads::Refused::Unconverged { row: "IO_SOUTH".into(), iterations: MAX_ITERATIONS }));
+    }
+
+    // Rule (`padSpreading`, 8ba9977455): a pass that is not legal and moves no pad centre ends the
+    // spread with PAD-0047 at that pass index (place_pads_placer_fullyblocked: index 0). The old
+    // placer went on to the next pass.
+    #[test]
+    fn an_overlapping_pass_that_moves_nothing_stops_the_spread() {
+        let after = [Anchor::at(0, 100), Anchor::at(100, 100)];
+        let same: Vec<i32> = after.iter().map(|a| a.centre).collect();
+        assert_eq!(stalled_pass(&same, &after, 0), Err(crate::pads::Refused::Stalled { iteration: 0 }));
+        let moved = [same[0], same[1] + 1];
+        assert_eq!(stalled_pass(&moved, &after, 3), Ok(()));
     }
 
     #[test]

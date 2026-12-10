@@ -88,6 +88,8 @@ pub enum Refused {
     Blocked { name: String, at: Rect, why: Refusal },
     /// The placer's spread still had overlapping pads after its last iteration (PAD-0126).
     Unconverged { row: String, iterations: i32 },
+    /// A spread pass that left pads overlapping moved no pad at all (PAD-0047, after pass `iteration`).
+    Stalled { iteration: i32 },
 }
 
 /// **P2** — how much of the row's length a pad consumes.

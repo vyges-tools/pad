@@ -2969,6 +2969,7 @@ fn place_force_directed(
     let pulled: Vec<bool> = ideals.iter().map(Option::is_some).collect();
     let mut iterations = 0;
     let mut still_overlapping = !anchors.is_empty();
+    let mut stalled = None;
     for k in 0..MAX_ITERATIONS {
         let (spring, repel) = forces(k);
         let names = &pads;
@@ -2980,12 +2981,17 @@ fn place_force_directed(
                 }
             }
         };
+        let before: Vec<i32> = anchors.iter().map(|a| a.centre).collect();
         let more = spread_pass(
             &mut anchors, &ordered, &pulled, row, spring, repel, DAMPER, site, &snap, &blocked, &mut watch,
         );
         iterations = k + 1;
         still_overlapping = more;
         if !more {
+            break;
+        }
+        if vyges_pad::spread::stalled_pass(&before, &anchors, k).is_err() {
+            stalled = Some(k);
             break;
         }
     }
@@ -3003,6 +3009,9 @@ fn place_force_directed(
     }
 
     // The positions are written (above) before a row whose spread never cleared is refused.
+    if let Some(iteration) = stalled {
+        return Err(Refused::Stalled { iteration });
+    }
     vyges_pad::spread::spread_outcome(still_overlapping, &track.row.name)?;
 
     // ── Commit ───────────────────────────────────────────────────────────────────────────────
@@ -3230,6 +3239,12 @@ fn place_pads(args: &[String]) -> ExitCode {
             write_intermediate(&mut db, &track, &intermediate);
             let _ = finish(&opts, &mut db, "pads", &[], &[]);
             diag!("vyges-pad: {name} at {at:?} does not fit inside {}", track.row.name);
+            return ExitCode::from(2);
+        }
+        Err(Refused::Stalled { iteration }) => {
+            write_intermediate(&mut db, &track, &intermediate);
+            let _ = finish(&opts, &mut db, "pads", &[], &[]);
+            log_message(Level::Error, 47, format!("Pad placement unable to legalize pads after {iteration} iterations."));
             return ExitCode::from(2);
         }
         Err(Refused::Unconverged { row, iterations }) => {
