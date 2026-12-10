@@ -2965,6 +2965,8 @@ fn place_force_directed(
     // ⚠️ A trace in the reference's own shape, so the two can be diffed line for line rather than
     // reasoned about. This is the facility that closed the RDL attempt-order question.
     let watched = std::env::var("VYGES_PAD_TRACE").ok();
+    // Only a pad that serves a bump is pulled toward its target by the spring.
+    let pulled: Vec<bool> = ideals.iter().map(Option::is_some).collect();
     let mut iterations = 0;
     for k in 0..MAX_ITERATIONS {
         let (spring, repel) = forces(k);
@@ -2978,7 +2980,7 @@ fn place_force_directed(
             }
         };
         let more = spread_pass(
-            &mut anchors, &ordered, row, spring, repel, DAMPER, site, &snap, &blocked, &mut watch,
+            &mut anchors, &ordered, &pulled, row, spring, repel, DAMPER, site, &snap, &blocked, &mut watch,
         );
         iterations = k + 1;
         if !more {

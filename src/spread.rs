@@ -355,11 +355,14 @@ pub fn step_move(
 /// its width past the end of the row — which the placer then refuses to place, reporting a pad
 /// that does not fit in a row that has room for it.
 ///
+/// `pulled[i]` says whether pad `i` serves a bump; the spring acts only on those.
+///
 /// Returns whether any overlap remained, which is what stops the outer loop.
 #[allow(clippy::too_many_arguments)]
 pub fn spread_pass(
     anchors: &mut [Anchor],
     targets: &[i32],
+    pulled: &[bool],
     row: (i32, i32),
     spring: f32,
     repel: f32,
@@ -385,9 +388,11 @@ pub fn spread_pass(
             violations = true;
         }
 
+        // Upstream rule (`padSpreading`, OpenROAD #12619): a pad that serves no bump has no target
+        // of its own, so no spring acts on it; only its neighbours' overlaps push it.
         let move_by = step_move(
             targets[i] - curr.centre,
-            spring,
+            if pulled[i] { spring } else { 0.0 },
             overlap_prev,
             overlap_next,
             repel,
@@ -537,7 +542,7 @@ mod tests {
         // on inverted bounds; the reference's nesting yields the lower bound and carries on.
         let mut a = anchors(&[(5000, 100), (0, 100), (0, 100)]);
         let targets = [0, 0, 0];
-        spread_pass(&mut a, &targets, (0, 10_000), 0.1, 0.5, 0.2, 100, &|p| p, &|_, _| None,
+        spread_pass(&mut a, &targets, &[true; 3], (0, 10_000), 0.1, 0.5, 0.2, 100, &|p| p, &|_, _| None,
                     &mut |_, _, _, _, _| {});
     }
 
@@ -545,7 +550,7 @@ mod tests {
     fn a_pass_separates_two_overlapping_pads() {
         let mut a = anchors(&[(1000, 1000), (1500, 1000)]);
         let targets = [1500, 2000];
-        let had = spread_pass(&mut a, &targets, (0, 10_000), 0.1, 0.5, 0.2, 100, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {});
+        let had = spread_pass(&mut a, &targets, &[true; 2], (0, 10_000), 0.1, 0.5, 0.2, 100, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {});
         assert!(had, "the pass reports the overlap it found");
         assert!(a[1].min >= a[0].min, "and the order is preserved");
     }
@@ -554,7 +559,22 @@ mod tests {
     fn a_settled_row_reports_no_violation() {
         let mut a = anchors(&[(0, 1000), (2000, 1000), (4000, 1000)]);
         let targets = [500, 2500, 4500];
-        assert!(!spread_pass(&mut a, &targets, (0, 10_000), 0.0, 0.5, 0.2, 100, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {}));
+        assert!(!spread_pass(&mut a, &targets, &[true; 3], (0, 10_000), 0.0, 0.5, 0.2, 100, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {}));
+    }
+
+    // Rule (`padSpreading`, OpenROAD #12619): the spring pulls only a pad that serves a bump. A
+    // lone unbumped pad far from its start target stays put; the old pass moved it 1000 toward
+    // the target (spring 1.0, damper 1.0: delta 1000, rounded up to whole sites of 10).
+    #[test]
+    fn an_unbumped_pad_feels_no_spring() {
+        let mut a = anchors(&[(0, 100), (3000, 100), (8000, 100)]);
+        let targets = [50, 2050, 8050];
+        let pulled = [true, false, true];
+        spread_pass(&mut a, &targets, &pulled, (0, 10_000), 1.0, 0.5, 1.0, 10, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {});
+        assert_eq!(a[1].centre, 3050, "no target of its own: unmoved");
+        let mut b = anchors(&[(0, 100), (3000, 100), (8000, 100)]);
+        spread_pass(&mut b, &targets, &[true; 3], (0, 10_000), 1.0, 0.5, 1.0, 10, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {});
+        assert_eq!(b[1].centre, 2050, "a bumped pad is pulled to its target");
     }
 
     #[test]
@@ -562,7 +582,7 @@ mod tests {
         // ⚠️ The middle pad cannot pass either neighbour however hard the spring pulls.
         let mut a = anchors(&[(0, 100), (1000, 100), (2000, 100)]);
         let targets = [50, 900_000, 2050];
-        spread_pass(&mut a, &targets, (0, 10_000), 1.0, 0.5, 1.0, 10, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {});
+        spread_pass(&mut a, &targets, &[true; 3], (0, 10_000), 1.0, 0.5, 1.0, 10, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {});
         assert!(a[1].centre <= a[2].centre, "never past the pad ahead");
         assert!(a[1].centre >= a[0].centre, "nor behind the one before");
     }
