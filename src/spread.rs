@@ -78,13 +78,15 @@ pub fn start_positions(ideal: &[Option<i32>], widths: &[i32], row: (i32, i32)) -
 
 /// **SP3** — restore order along the row by pooling adjacent violators.
 ///
-/// Where a pad wants to sit before the one ahead of it, the pair is replaced by their weighted
-/// mean and their weights combine. Repeated until nothing moves.
+/// One left-to-right sweep with a stack of blocks: each pad opens a block of its own, and while
+/// the block before the newest has the larger mean the two merge (count and sum add). Every pad
+/// then takes its block's mean, rounded half away from zero; `weights[i]` is left holding its
+/// block's size (only the reference's debug output reads it).
 ///
-/// ⚠️ **The weight update is asymmetric, and deliberately reproduced.** The reference writes
-/// `w[i] += w[i-1]` and *then* `w[i-1] += w[i]`, so the second uses the value the first just
-/// wrote: two unit weights become 2 and 3, not 2 and 2. The symmetric version is what one would
-/// write from the algorithm's description, and it pools later violations differently.
+/// Upstream rule (`PlacerPadPlacer::poolAdjacentViolators`, OpenROAD #12619): the textbook
+/// pool-adjacent-violators over blocks, fresh each round. Before it, a pair was pooled in place to
+/// a weighted mean and the weights carried between rounds (asymmetrically), which can leave a
+/// round's output still out of order and lands a run on different values.
 pub fn pool_adjacent_violators(positions: &mut [i32], weights: &mut [f32]) -> bool {
     pool_pass(positions, weights)
 }
@@ -120,21 +122,32 @@ pub fn pool_round(
 }
 
 fn pool_pass(positions: &mut [i32], weights: &mut [f32]) -> bool {
-    let mut updated = false;
-    for i in 1..positions.len() {
-        if positions[i] >= positions[i - 1] {
-            continue;
+    // (first, count, sum) per block.
+    let mut blocks: Vec<(usize, usize, f64)> = Vec::new();
+    for (i, &p) in positions.iter().enumerate() {
+        blocks.push((i, 1, f64::from(p)));
+        while blocks.len() > 1 {
+            let (_, c1, s1) = blocks[blocks.len() - 2];
+            let (_, c2, s2) = blocks[blocks.len() - 1];
+            if s1 / c1 as f64 <= s2 / c2 as f64 {
+                break;
+            }
+            blocks.pop();
+            let last = blocks.len() - 1;
+            blocks[last].1 += c2;
+            blocks[last].2 += s2;
         }
-        updated = true;
-        let total = weights[i] + weights[i - 1];
-        let pooled = ((weights[i] * positions[i] as f32
-            + weights[i - 1] * positions[i - 1] as f32)
-            / total)
-            .round() as i32;
-        positions[i] = pooled;
-        positions[i - 1] = pooled;
-        weights[i] += weights[i - 1];
-        weights[i - 1] += weights[i];
+    }
+    let mut updated = false;
+    for (first, count, sum) in blocks {
+        let pooled = (sum / count as f64).round() as i32;
+        for i in first..first + count {
+            if positions[i] != pooled {
+                updated = true;
+                positions[i] = pooled;
+            }
+            weights[i] = count as f32;
+        }
     }
     updated
 }
@@ -571,13 +584,25 @@ mod tests {
         assert_eq!(p, [200, 200]);
     }
 
+    // Rule (`poolAdjacentViolators`, OpenROAD #12619): one round pools whole blocks, so a run
+    // that falls away pools to the mean of all of it in a single round. The old pairwise pooling
+    // with carried weights gave [8, 5, 5] here (still out of order) and weights [3, 5, 3].
     #[test]
-    fn the_weight_update_is_asymmetric_and_that_is_deliberate() {
-        // ⚠️ `w[i] += w[i-1]` then `w[i-1] += w[i]` — the second sees the first's result.
-        let mut p = [300, 100];
-        let mut w = [1.0, 1.0];
+    fn a_falling_run_pools_to_one_block_mean_in_one_round() {
+        let mut p = [10, 5, 0];
+        let mut w = [1.0; 3];
+        assert!(pool_adjacent_violators(&mut p, &mut w));
+        assert_eq!(p, [5, 5, 5]);
+        assert_eq!(w, [3.0, 3.0, 3.0], "each pad holds its block's size");
+        // Separate blocks: (30, 10) pools to 20, (40, 35) to 37.5, rounded half away from zero to
+        // 38; 50 stays alone.
+        let mut p = [30, 10, 40, 35, 50];
+        let mut w = [1.0; 5];
         pool_adjacent_violators(&mut p, &mut w);
-        assert_eq!(w, [3.0, 2.0], "not [2.0, 2.0], which the description would suggest");
+        assert_eq!(p, [20, 20, 38, 38, 50]);
+        let mut p = [10, 5];
+        pool_adjacent_violators(&mut p, &mut [1.0; 2]);
+        assert_eq!(p, [8, 8]);
     }
 
     #[test]
