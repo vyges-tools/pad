@@ -476,6 +476,13 @@ pub fn spread_pass(
         }
         violations = true;
     }
+
+    // Upstream rule (`padSpreading`, OpenROAD #12619): a pad can move into a neighbour that was
+    // already checked earlier in this pass, so with no violation found so far every adjacent pair
+    // is checked once more after the moves.
+    if !violations {
+        violations = (1..anchors.len()).any(|i| anchors[i].overlap(&anchors[i - 1]) > 0);
+    }
     violations
 }
 
@@ -560,6 +567,18 @@ mod tests {
         let mut a = anchors(&[(0, 1000), (2000, 1000), (4000, 1000)]);
         let targets = [500, 2500, 4500];
         assert!(!spread_pass(&mut a, &targets, &[true; 3], (0, 10_000), 0.0, 0.5, 0.2, 100, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {}));
+    }
+
+    // Rule (`padSpreading`, OpenROAD #12619): an overlap a pad's own move creates with the pad
+    // before it (checked clear earlier in the pass) still counts. Pad 1 is pulled onto pad 0's
+    // centre; neither saw an overlap when it was visited, so the old pass reported none.
+    #[test]
+    fn an_overlap_made_during_the_pass_is_a_violation() {
+        let mut a = anchors(&[(0, 100), (150, 100)]);
+        let targets = [50, 0];
+        let had = spread_pass(&mut a, &targets, &[true; 2], (0, 1000), 1.0, 0.5, 1.0, 1, &|p| p, &|_, _| None, &mut |_, _, _, _, _| {});
+        assert_eq!(a[1].centre, 50, "clamped at the pad before");
+        assert!(had, "the overlap it moved into is reported");
     }
 
     // Rule (`padSpreading`, OpenROAD #12619): the spring pulls only a pad that serves a bump. A
